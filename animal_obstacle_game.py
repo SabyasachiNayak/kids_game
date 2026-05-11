@@ -1,6 +1,7 @@
 """
-Animal maze game: multiple levels, collectible carrots, and score.
+Animal maze game: multiple levels, collectible carrots, score, and run timer.
 Move with arrows / WASD or the on-screen D-pad. TAB switches animal.
+Timer tracks the full run until the final goal; press R to reset.
 """
 
 from __future__ import annotations
@@ -223,6 +224,16 @@ def spawn_player_rect(spawn_rc: Tuple[int, int]) -> pygame.Rect:
     return pygame.Rect(sc * CELL + 6, sr * CELL + 6, CELL - 12, CELL - 12)
 
 
+def format_elapsed(ms: int) -> str:
+    """Format milliseconds as M:SS.hh (centiseconds)."""
+    if ms < 0:
+        ms = 0
+    centis = (ms % 1000) // 10
+    total_sec = ms // 1000
+    m, s = divmod(total_sec, 60)
+    return f"{m}:{s:02d}.{centis:02d}"
+
+
 def load_level_state(level_index: int) -> Tuple[list[pygame.Rect], pygame.Rect, list[pygame.Rect], pygame.Rect]:
     grid, spawn = LEVELS[level_index]
     obstacles = obstacle_rects(grid)
@@ -255,6 +266,9 @@ def main() -> None:
 
     obstacles, goal_rect, carrots, player = load_level_state(level_idx)
 
+    run_start_ticks = pygame.time.get_ticks()
+    final_time_ms: int | None = None
+
     animals = ["fox", "rabbit", "bear"]
     animal_idx = 0
 
@@ -277,11 +291,14 @@ def main() -> None:
 
     def restart_game() -> None:
         nonlocal level_idx, score, game_complete, prev_on_goal, obstacles, goal_rect, carrots, player
+        nonlocal run_start_ticks, final_time_ms
         level_idx = 0
         score = 0
         game_complete = False
         prev_on_goal = False
         obstacles, goal_rect, carrots, player = load_level_state(level_idx)
+        run_start_ticks = pygame.time.get_ticks()
+        final_time_ms = None
 
     pad_center = (WIDTH - 76, ROWS * CELL + HUD_H // 2 + 2)
     dpad = build_dpad(pad_center[0], pad_center[1])
@@ -350,6 +367,13 @@ def main() -> None:
                 obstacles, goal_rect, carrots, player = load_level_state(level_idx)
         prev_on_goal = on_goal
 
+        if game_complete:
+            if final_time_ms is None:
+                final_time_ms = pygame.time.get_ticks() - run_start_ticks
+            elapsed_ms = final_time_ms
+        else:
+            elapsed_ms = pygame.time.get_ticks() - run_start_ticks
+
         pad_active = pad_active_check if not game_complete else set()
 
         screen.fill(SKY)
@@ -376,15 +400,21 @@ def main() -> None:
         pygame.draw.rect(screen, HUD_BG, pygame.Rect(0, hud_top, WIDTH, HUD_H))
 
         level_disp = level_idx + 1 if not game_complete else len(LEVELS)
-        stats = f"Level {level_disp}/{len(LEVELS)}   Score {score}   Carrots left {len(carrots)}"
+        stats = (
+            f"Level {level_disp}/{len(LEVELS)}   Score {score}   "
+            f"Time {format_elapsed(elapsed_ms)}   Carrots left {len(carrots)}"
+        )
         screen.blit(font.render(stats, True, (238, 238, 238)), (12, hud_top + 6))
 
         if game_complete:
-            status = f"All levels clear! Final score {score}. Press R to play again."
+            status = (
+                f"All levels clear! Score {score}  Time {format_elapsed(elapsed_ms)}  "
+                "Press R to play again."
+            )
         elif on_goal:
             status = "Goal!"
         else:
-            status = "Grab carrots (+25) and reach the gold goal (+100)."
+            status = "Grab carrots (+25), beat the clock, reach the gold goal (+100)."
         screen.blit(font_small.render(status, True, (178, 190, 195)), (12, hud_top + 30))
 
         hint = "Arrows / WASD / D-pad — move   TAB — animal   R — restart   ESC — quit"
